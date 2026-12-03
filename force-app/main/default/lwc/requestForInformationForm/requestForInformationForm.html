@@ -149,24 +149,24 @@
                             <div class="slds-col slds-size_0-of-1 slds-medium-size_1-of-2">
                             </div>
                         </template>
-                            <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2 slds-m-bottom_medium filed-first-name">
-                                <lightning-input
-                                        required="true"
-                                        type="text"
-                                        label={field_labels.first_name_label}
-                                        aria-label="First Name"
-                                        onchange={onChange}>
-                                </lightning-input>
-                            </div>
-                            <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2 slds-m-bottom_medium filed-last-name">
-                                <lightning-input
-                                        required="true"
-                                        type="text"
-                                        label={field_labels.last_name_label}
-                                        aria-label="Last Name"
-                                        onchange={onChange}>
-                                </lightning-input>
-                            </div>
+                        <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2 slds-m-bottom_medium filed-first-name">
+                            <lightning-input
+                                    required="true"
+                                    type="text"
+                                    label={field_labels.first_name_label}
+                                    aria-label="First Name"
+                                    onchange={onChange}>
+                            </lightning-input>
+                        </div>
+                        <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2 slds-m-bottom_medium filed-last-name">
+                            <lightning-input
+                                    required="true"
+                                    type="text"
+                                    label={field_labels.last_name_label}
+                                    aria-label="Last Name"
+                                    onchange={onChange}>
+                            </lightning-input>
+                        </div>
                         <template if:true={show_fields.Email}>
                             <div class="slds-col slds-size_1-of-1 slds-medium-size_1-of-2 slds-m-bottom_medium field-email">
                                 <lightning-input
@@ -546,10 +546,11 @@
                     </div>
                 </template>
 
-            <template if:true={form_submitted_successfully}>
-                <div class="slds-text-heading_large slds-align_absolute-center thank-you-message">Thank you! You will receive information shortly.</div>
+                <template if:true={form_submitted_successfully}>
+                    <div class="slds-text-heading_large slds-align_absolute-center thank-you-message">Thank you! You will receive information shortly.</div>
                 </template>
             </template>
+
         </div>
     </lightning-card>
 </template>

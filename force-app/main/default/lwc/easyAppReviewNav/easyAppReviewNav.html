@@ -1,0 +1,16 @@
+<!--
+ - Created by Thaddaeus Dahlberg, Software Engineer, University of St. Thomas on 11/2/2023.
+ -->
+
+<!-- App Review Nav -->
+<template>
+    <lightning-vertical-navigation onselect={handleMenuClick} selected-item={selectedNav}>
+        <template lwc:if={items.length}>
+            <lightning-vertical-navigation-section>
+                <template for:each={items} for:item="item">
+                    <lightning-vertical-navigation-item label={item.label} name={item.id} key={item.id}></lightning-vertical-navigation-item>
+                </template>
+            </lightning-vertical-navigation-section>
+        </template>
+    </lightning-vertical-navigation>
+</template>

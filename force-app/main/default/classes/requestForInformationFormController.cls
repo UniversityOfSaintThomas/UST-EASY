@@ -32,12 +32,18 @@ public without sharing class requestForInformationFormController {
                             sobj.put(field, Date.valueOf((String) objMap.get(field)));
                         } when 'datetime' {
                             sobj.put(field, Datetime.valueOf(((String) objMap.get(field)).replace('T', ' ').replace('Z', '')));
+                        } when 'reference' {
+                            try {
+                                sobj.put(field, (Id) objMap.get(field).toString().escapeHtml4());
+                            } catch (Exception e) {
+                                //value wasn't an id and did not convert
+                            }
                         } when else {
                             Integer fieldLength = sObjField.getDescribe().getLength();
                             if (field.startsWith('utm_') || field.startsWith('gclid')) {
                                 sobj.put(field, objMap.get(field).toString().escapeHtml4());
                             }
-                            if(fieldLength > 0 && fieldType == 'string' || fieldType == 'url') {
+                            if (fieldLength > 0 && fieldType == 'string' || fieldType == 'url') {
                                 sobj.put(field, objMap.get(field).toString().abbreviate(fieldLength));
                             } else {
                                 sobj.put(field, objMap.get(field));
@@ -47,13 +53,11 @@ public without sharing class requestForInformationFormController {
                     }
                 }
             }
-
             Database.DMLOptions dml = new Database.DMLOptions();
             dml.duplicateRuleHeader.allowSave = false;
             Database.SaveResult result = Database.insert(sobj, dml);
             if (result.isSuccess() == false) {
                 String context = 'Creation of lead failed on insert. \n Error: ' + result.getErrors();
-                System.debug('Error: ' + result.getErrors());
                 insertErrorRecord(rfiController, record, context);
             }
         } catch (Exception e) {
@@ -143,9 +147,9 @@ public without sharing class requestForInformationFormController {
                 query_string += ' AND (Academic_Level__c = \'Graduate\' OR Academic_Level__c = \'G\')  ';
                 if (!String.isBlank(school_college)) {
                     query_string += ' AND Associated_Schools__c INCLUDES (\'' + school_college + '\')';
-                }
-                if (school_college == 'School of Law') {
-                    query_string += ' AND Banner_Program_Code__c LIKE \'LW_%\'';
+                    if (school_college == 'School of Law') {
+                        query_string += ' AND Banner_Program_Code__c LIKE \'LW_%\'';
+                    }
                 }
             }
 
@@ -211,10 +215,10 @@ public without sharing class requestForInformationFormController {
     @AuraEnabled(Cacheable=true)
     public static Map<String, String> getCountries() {
         Map<String, String> mapCountryCodeString = new Map<String, String>();
-        Schema.sObjectType objType = Contact.getSObjectType();
+        Schema.SObjectType objType = Contact.getSObjectType();
         Schema.DescribeSObjectResult objDescribe = objType.getDescribe();
         Map<String, Schema.SObjectField> fieldMap = objDescribe.fields.getMap();
-        List<Schema.PicklistEntry> values = fieldMap.get('MailingCountryCode').getDescribe().getPickListValues();
+        List<Schema.PicklistEntry> values = fieldMap.get('MailingCountryCode').getDescribe().getPicklistValues();
         for (Schema.PicklistEntry a : values) {
             mapCountryCodeString.put(a.getLabel(), a.getValue());
         }
@@ -259,6 +263,22 @@ public without sharing class requestForInformationFormController {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    @AuraEnabled(Cacheable=true)
+    public static String getSchoolNameByMajorProgram(String major_id) {
+        System.debug('MAJOR ID for school lookup: ' + major_id);
+        if (String.isNotEmpty(major_id)) {
+            Program__c programRecruitment = [
+                    SELECT
+                            Id, Name, Program_Major_Concentration__c, Associated_Schools__c, Primary_School_College_for_Assignment__c
+                    FROM Program__c
+                    WHERE Id = :major_id
+            ];
+            System.debug('PROGRAM RECRUITMENT: ' + programRecruitment.Primary_School_College_for_Assignment__c);
+            return programRecruitment.Primary_School_College_for_Assignment__c;
+        }
+        return '';
     }
 
     @AuraEnabled(Cacheable=true)

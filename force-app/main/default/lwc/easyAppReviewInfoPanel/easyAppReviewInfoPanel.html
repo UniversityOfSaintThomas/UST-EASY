@@ -1,0 +1,175 @@
+<!--
+ - Created by Thaddaeus Dahlberg, Software Engineer, University of St. Thomas on 10/16/2023.
+ -
+ - Application Information: the read-only facts about the selected application. Reviewer input lives in
+ - easyAppReviewForm.
+ -->
+<template>
+    <!-- Loading state: shown from the application-selected message until the review record is ready -->
+    <template lwc:if={isLoading}>
+        <div class="panel-loading">
+            <lightning-spinner alternative-text="Loading..." size="medium"></lightning-spinner>
+            </div>
+    </template>
+
+    <template lwc:elseif={appReviewId}>
+        <template lwc:if={hasNoSections}>
+            <p class="slds-p-around_medium slds-text-color_weak">
+                No summary sections are turned on for this application type.
+            </p>
+                    </template>
+        <div class="appInfoContainer">
+            <lightning-record-view-form object-api-name="Application_Review__c" record-id={appReviewId}>
+                    <lightning-accordion allow-multiple-sections-open
+                                         active-section-name={activeSections}
+                                         onsectiontoggle={handleSectionToggle}>
+                    <template lwc:if={showStudentInformation}>
+                    <lightning-accordion-section name="STUDENT_INFORMATION" label="Student Information"
+                                                 class="accordionSection">
+                            <lightning-layout class="slds-m-left_medium slds-m-bottom_small" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={contactName}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={firstGeneration}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                            <lightning-layout class="slds-m-left_medium slds-m-bottom_small" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={mobile}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                <lightning-output-field field-name={email}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                            <lightning-layout class="slds-m-left_medium" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={cityState}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                        <template lwc:if={documentsUrl}>
+                            <div class="slds-m-left_medium slds-m-top_small supporting-documents">
+                                <a href={documentsUrl} target="_blank" rel="noopener noreferrer">Supporting Documents</a>
+                            </div>
+                        </template>
+                        </lightning-accordion-section>
+                    </template>
+
+                    <template lwc:if={showApplicationDetails}>
+                        <lightning-accordion-section name="APPLICATION_DETAILS" label="Application Details" class="accordionSection">
+                            <lightning-layout class="slds-m-left_medium slds-m-bottom_small" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={testScorePreference}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={application}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                            <lightning-layout class="slds-m-left_medium slds-m-bottom_small" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={applicationAdmissionPlan}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={applicationAdmissionStatus}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                            <lightning-layout class="slds-m-left_medium slds-m-bottom_small" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={applicationStartTerm}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={applicationAdmissionsSubstatus}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                            <lightning-layout class="slds-m-left_medium" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={applicationTermStartDate}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                <lightning-output-field field-name={recordTypeId}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                        </lightning-accordion-section>
+                    </template>
+
+                    <template lwc:if={showAcademicInformation}>
+                        <lightning-accordion-section name="ACADEMIC_INFORMATION" label="Academic Information" class="accordionSection">
+                            <lightning-layout class="slds-m-left_medium slds-m-bottom_small" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={highSchool}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={highSchoolGpa}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                            <lightning-layout class="slds-m-left_medium" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={primaryHighSchoolRank}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={primaryHsGraduationDate}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                        </lightning-accordion-section>
+                    </template>
+
+                    <template lwc:if={showTestScores}>
+                        <lightning-accordion-section name="TEST_SCORES" label="Test Scores" class="accordionSection">
+                            <lightning-layout class="slds-m-left_medium slds-m-bottom_small" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={testScoresBelowMinimum}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={actSatMaxCompositeScore}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+                            <lightning-layout class="slds-m-left_medium" multiple-rows>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={timesTakenActSat}></lightning-output-field>
+                                </lightning-layout-item>
+                                <lightning-layout-item size="6">
+                                    <lightning-output-field field-name={futureTestDate1}></lightning-output-field>
+                                </lightning-layout-item>
+                            </lightning-layout>
+
+                            <div class="slds-m-left_medium slds-m-top_small">
+                                <span class="sectionNested">ACT Scores</span>
+                                <lightning-layout class="slds-m-top_x-small" multiple-rows>
+                                    <lightning-layout-item size="6">
+                                        <lightning-output-field field-name={overallHighestActEnglish}></lightning-output-field>
+                                    </lightning-layout-item>
+                                    <lightning-layout-item size="6">
+                                        <lightning-output-field field-name={overallHighestActMath}></lightning-output-field>
+                                    </lightning-layout-item>
+                                </lightning-layout>
+                                <lightning-layout class="slds-m-bottom_small" multiple-rows>
+                                    <lightning-layout-item size="6">
+                                        <lightning-output-field field-name={overallHighestActReading}></lightning-output-field>
+                                    </lightning-layout-item>
+                                    <lightning-layout-item size="6">
+                                        <lightning-output-field field-name={overallHighestActScienceReasoning}></lightning-output-field>
+                                    </lightning-layout-item>
+                                </lightning-layout>
+
+                                <span class="sectionNested">SAT Scores</span>
+                                <lightning-layout class="slds-m-top_x-small" multiple-rows>
+                                    <lightning-layout-item size="6">
+                                        <lightning-output-field field-name={overallHighestSatMath}></lightning-output-field>
+                                    </lightning-layout-item>
+                                    <lightning-layout-item size="6">
+                                        <lightning-output-field field-name={overallHighestSatReading}></lightning-output-field>
+                                    </lightning-layout-item>
+                                </lightning-layout>
+                                <lightning-layout multiple-rows>
+                                    <lightning-layout-item size="6">
+                                        <lightning-output-field field-name={overallHighestSatWriting}></lightning-output-field>
+                                    </lightning-layout-item>
+                                </lightning-layout>
+                            </div>
+                        </lightning-accordion-section>
+                    </template>
+                    </lightning-accordion>
+            </lightning-record-view-form>
+            </div>
+        </template>
+</template>

@@ -27,7 +27,6 @@ ignore
 # Illuminated Cloud (IntelliJ IDEA)
 IlluminatedCloud
 out
-.idea
 *.iml
 
 # CumulusCI
@@ -43,3 +42,9 @@ node_modules/
 /.illuminatedCloud/
 **/tsconfig*.json
 **/*.tsbuildinfo
+
+**/graphql.config.yml
+ai-logs
+ai-logs/
+.playwright-mcp
+.playwright-mcp/

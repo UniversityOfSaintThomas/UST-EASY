@@ -14,7 +14,17 @@ public class ApplicationRegistration {
     public Boolean cookieKeyPresent { get; set; }
     public String userType { get; set; }
     public Boolean noApplication { get; set; }
-    public Boolean commonAppApplication { get; set; }
+    public Boolean externalApplication { get; set; }
+    public String appTypeUrlParameter { get; set; }
+    public Map<String, Application_Control__c> externalAppControlMap { get; set; }
+    public Map<String, List<String>> externalAssociateAppControlMap { get; set; }
+    public String externalApplicationType { get; set; }
+    public String pageTitle { get; set; }
+    public String ExternalQuestionLabel { get; set; }
+    public String recaptchaResponse { get; set; }
+    public String clientEnvJson { get; set; }
+    public Boolean recaptchaEnabled { get; set; }
+    public ApplicationReCaptcha.RecaptchaSettings recaptcha { get; set; }
 
     /*******************************************************************************
     * @description Initialize the page - Sets up all of the requirements and pulls Requirements with the flag (Show on Application Creation)
@@ -24,18 +34,47 @@ public class ApplicationRegistration {
         userType = UserInfo.getUserType();
         appInfo = ApplicationUtilities.createShellAppInfo();
         cookieKeyPresent = ApplicationUtilities.cookieKeyPresent();
-        String applicationType = '';
+        appTypeUrlParameter = appInfo.at;
         noApplication = false;
-        commonAppApplication = false;
+        externalApplication = false;
+        pageTitle = 'New Application: ' + appInfo.academicLevel;
 
+        Application_Setting__c AppSettingsForRecaptcha = Application_Setting__c.getOrgDefaults();
+        recaptchaEnabled = String.isNotBlank(AppSettingsForRecaptcha.reCAPTCHA_Site_Key__c) && String.isNotBlank(AppSettingsForRecaptcha.reCAPTCHA_Library_Url__c);
+        recaptcha = new ApplicationReCaptcha.RecaptchaSettings(AppSettingsForRecaptcha.reCAPTCHA_Site_Key__c, AppSettingsForRecaptcha.reCAPTCHA_Library_Url__c);
+        //Query all application controls with External Application Type that is not blank and get the URL parameter for each and put it in a list
+        List<Application_Control__c> externalAppControls = [
+                SELECT Id, URL_Parameter__c, External_Application_Type__c, External_App_Found_Statement__c, External_App_Claim_Id_Question__c,
+                        External_App_Associated_App_Control__r.URL_Parameter__c
+                FROM Application_Control__c
+                WHERE External_Application_Type__c != NULL
+        ];
+        //Map url parameter to
+        externalAppControlMap = new Map<String, Application_Control__c>();
+        externalAssociateAppControlMap = new Map<String, List<String>>();
+        for (Application_Control__c appControl : externalAppControls) {
+            externalAppControlMap.put(appControl.URL_Parameter__c, appControl);
+            if (externalAssociateAppControlMap.containsKey(appControl.External_App_Associated_App_Control__r.URL_Parameter__c)) {
+                externalAssociateAppControlMap.get(appControl.External_App_Associated_App_Control__r.URL_Parameter__c).add(appControl.URL_Parameter__c);
+            } else {
+                externalAssociateAppControlMap.put(appControl.External_App_Associated_App_Control__r.URL_Parameter__c, new List<String>{
+                        appControl.URL_Parameter__c
+                });
+            }
+        }
+
+        externalApplicationType = '';
         if (String.isNotBlank(ApexPages.currentPage().getParameters().get('at'))) {
-            applicationType = ApexPages.currentPage().getParameters().get('at');
-            if (applicationType.equalsIgnoreCase('noapp') || applicationType.equalsIgnoreCase('commonapp')) {
+            appTypeUrlParameter = ApexPages.currentPage().getParameters().get('at');
+            if (appTypeUrlParameter.equalsIgnoreCase('noapp') || externalAppControlMap.keySet().contains(appTypeUrlParameter)) {
                 noApplication = true;
             }
-            if (applicationType.equalsIgnoreCase('commonapp')) {
-                commonAppApplication = true;
+            if (externalAppControlMap.keySet().contains(appTypeUrlParameter)) {
+                externalApplicationType = externalAppControlMap.get(appTypeUrlParameter).External_Application_Type__c;
+                pageTitle = externalApplicationType + ': Claim your St. Thomas Admissions Portal';
+                externalApplication = true;
             }
+            //Query for application control based on the URL parameter
         }
 
         if (cookieKeyPresent) {
@@ -72,11 +111,17 @@ public class ApplicationRegistration {
 
             ApplicationQuestionGroup firstGroup;
 
-            if (commonAppApplication) {
-                ApplicationQuestion commonApp = new ApplicationQuestion(appCreate.con, appCreate.app, '', interaction, 'External_Application_ID__c');
-                commonApp.addQuestionObject(new Question__c(Label__c = 'Please enter your Common App Id', Required__c = 'yep', Active__c = true, Length__c = 40));
+            if (externalApplication) {
+                Application_Control__c appControl = externalAppControlMap.get(appTypeUrlParameter);
+                ApplicationQuestion externalApp = new ApplicationQuestion(appCreate.con, appCreate.app, '', interaction, 'External_Application_ID__c');
+                //Get the External App Found Statement and set it to the label
+                ExternalQuestionLabel = 'Please enter your Common App Id';
+                if (String.isNotBlank(appControl.External_App_Claim_Id_Question__c)) {
+                    ExternalQuestionLabel = appControl.External_App_Claim_Id_Question__c;
+                }
+                externalApp.addQuestionObject(new Question__c(Label__c = ExternalQuestionLabel, Required__c = 'yep', Active__c = true, Length__c = 40));
                 firstGroup = new ApplicationQuestionGroup(new List<ApplicationQuestion>{
-                        firstName, middleName, lastName, email, commonApp
+                        firstName, middleName, lastName, email, externalApp
                 });
             } else {
                 firstGroup = new ApplicationQuestionGroup(new List<ApplicationQuestion>{
@@ -104,7 +149,7 @@ public class ApplicationRegistration {
         String applicationType = '';
 
         if (String.isNotBlank(ApexPages.currentPage().getParameters().get('at'))) {
-            applicationType = ApexPages.currentPage().getParameters().get('at');
+            applicationType = ApexPages.currentPage().getParameters().get('at').trim().escapeHtml4();
         }
 
         if (!userType.endsWithIgnoreCase('guest')) {
@@ -121,9 +166,102 @@ public class ApplicationRegistration {
         return null;
     }
 
+    /**
+     * @description Captures a reCAPTCHA score and environmental variables for a successful
+     * registration event, inserting a single Application_Login__c record scoped to the Contact
+     * and Application that were just created/claimed.
+     *
+     * MUST run as @future(callout=true), not synchronously in submit(). submit() performs
+     * multiple DML operations (insert interaction, update Account, Site.createExternalUser)
+     * before this point in the same transaction; Apex forbids making an HTTP callout in a
+     * transaction with uncommitted prior DML ("System.CalloutException: You have uncommitted
+     * work pending"). This was discovered via a real registration test that always produced
+     * ReCAPTCHA_Score_Status__c = Unavailable with that exact exception message in the new
+     * ReCAPTCHA_Error_Detail__c diagnostic field - see docs/fraud-monitoring-recaptcha-ip-geo.md.
+     * Deferring to @future runs this in a new transaction after the current one commits, which
+     * is the standard Salesforce pattern for "DML now, callout after."
+     *
+     * @future methods can only accept primitive types/collections as parameters (no sObjects or
+     * custom Apex types), which is why this takes raw Ids/Strings rather than the ApplicationForm
+     * controller's own properties directly.
+     *
+     * Unlike the login flow, there is no LoginHistory row yet at registration time (Site.login()
+     * has not been called yet), so geolocation uses the third-party ApplicationGeolocation
+     * utility rather than LoginHistory/LoginGeo.
+     *
+     * @param contactId The Id of the Contact just created/claimed by this registration.
+     * @param applicationId The Id of the Application__c just created/claimed by this registration.
+     * @param recaptchaResponseToken The client-side reCAPTCHA v3 token captured at submit time.
+     * @param ipAddress The resolved client IP address captured at submit time.
+     * @param userAgent The raw User-Agent header value captured at submit time.
+     * @param refererHeader The raw Referer header value captured at submit time.
+     * @param clientEnvJsonBlob The client-JS-collected environmental JSON blob captured at submit time.
+     */
+    @future(callout=true)
+    public static void logRegistrationAttemptAsync(Id contactId, Id applicationId, String recaptchaResponseToken, String ipAddress, String userAgent, String refererHeader, String clientEnvJsonBlob) {
+        if (contactId == null || applicationId == null) {
+            return;
+        }
+
+        ApplicationReCaptcha.ReCaptchaResult recaptchaResult = ApplicationReCaptcha.isReCAPTCHAValid(recaptchaResponseToken);
+        ApplicationEnvironmentCapture.ParsedUserAgent parsedUA = ApplicationEnvironmentCapture.parseUserAgent(userAgent);
+        String mergedClientEnvJson = ApplicationEnvironmentCapture.mergeServerSignals(clientEnvJsonBlob, refererHeader, userAgent);
+        String geolocation = ApplicationGeolocation.getGeolocation(ipAddress);
+
+        Application_Login__c logEntry = new Application_Login__c();
+        logEntry.Contact__c = contactId;
+        logEntry.Application__c = applicationId;
+        logEntry.Event_Type__c = 'Registration';
+        logEntry.ReCAPTCHA_Score__c = recaptchaResult.score;
+        logEntry.ReCAPTCHA_Score_Status__c = recaptchaResult.status;
+        logEntry.ReCAPTCHA_Error_Detail__c = truncate(recaptchaResult.errorDetail, 255);
+        logEntry.IP_Address__c = ipAddress;
+        logEntry.Geolocation__c = geolocation;
+        logEntry.Browser__c = parsedUA.browser;
+        logEntry.Operating_System__c = parsedUA.operatingSystem;
+        logEntry.Device_Type__c = parsedUA.deviceType;
+        logEntry.User_Agent_Raw__c = userAgent;
+        logEntry.Client_Env_JSON__c = mergedClientEnvJson;
+
+        try {
+            insert logEntry;
+        } catch (Exception ex) {
+            System.debug(LoggingLevel.WARN, 'ApplicationRegistration: failed to insert Application_Login__c record. ' + ex.getMessage());
+        }
+    }
+
+    /**
+     * @description Truncates val to at most maxLen characters. Returns val unchanged if it fits
+     * or is blank. Used to defensively guard against DML failures when writing exception messages
+     * into fixed-length diagnostic text fields.
+     */
+    private static String truncate(String val, Integer maxLen) {
+        if (String.isBlank(val)) {
+            return val;
+        }
+        return val.length() > maxLen ? val.left(maxLen) : val;
+    }
+
+    /**
+     * @description Resolves the client IP from Salesforce's own detected source IP header first
+     * (more reliable, not attacker-controllable), falling back to X-Forwarded-For. Mirrors
+     * ApplicationLoginController.resolveIpAddress().
+     */
+    private static String resolveIpAddress() {
+        String sip = ApexPages.currentPage().getHeaders().get('X-Salesforce-SIP');
+        if (String.isNotBlank(sip)) {
+            return sip;
+        }
+        String forwardedFor = ApexPages.currentPage().getHeaders().get('X-Forwarded-For');
+        if (String.isNotBlank(forwardedFor)) {
+            return forwardedFor.split(',')[0].trim();
+        }
+        return null;
+    }
+
     public PageReference testCookieKey() {
         ApplicationUtilities.getCookieKey();
-        PageReference pageRef = ApexPages.CurrentPage();
+        PageReference pageRef = ApexPages.currentPage();
         ApexPages.currentPage().getParameters().put('at', ApexPages.currentPage().getParameters().get('at'));
         pageRef.setRedirect(true);
         return pageRef;
@@ -147,6 +285,16 @@ public class ApplicationRegistration {
             appCreate.additionalDataString = '';
             ApexPages.addMessage(new ApexPages.Message(ApexPages.Severity.ERROR, errorMessage));
             return null;
+        }
+
+        Application_Setting__c AppSettings = Application_Setting__c.getOrgDefaults();
+        String currentUrl = AppSettings.Community_URL__c;
+        if (!currentUrl.endsWith('/')) {
+            currentUrl += '/';
+        }
+        currentUrl += 'ApplicationRegistration';
+        if (!currentUrl.startsWith('http')) {
+            currentUrl = 'https://' + currentUrl;
         }
 
         System.Savepoint sp = Database.setSavepoint();
@@ -178,11 +326,12 @@ public class ApplicationRegistration {
 
             // Exit and roll-back if User with Email or Contact already exists
             if (![SELECT Id FROM User WHERE Username = :con.Email OR ContactId = :con.Id LIMIT 1].isEmpty()) {
-                throw new ApplicationUtilities.ApplicationException(' An account with this email or birthdate already exists. Please sign in with the button to the right for existing users.', true, true);
+                throw new ApplicationUtilities.ApplicationException('<p class="slds-p-top_xx-small">An account with this email or birthdate already exists. Please sign in with the button to the right for existing users.</p>', true, true);
             }
 
             if (String.isNotBlank(interaction.Academic_Program__c)) {
-                List<Application__c> a = [
+                //Get all apps that the contact has with the program, term, and application type
+                List<Application__c> currentApplications = [
                         SELECT
                                 Id,
                                 Intended_Program__c,
@@ -190,30 +339,50 @@ public class ApplicationRegistration {
                                 Intended_Term_of_Entry__c,
                                 Application_Status__c,
                                 Application_Substatus__c,
-                                Applicant_Type__c
+                                Application_Control__r.URL_Parameter__c,
+                                External_Application_ID__c,
+                                External_Application_Type__c
                         FROM Application__c
-                        WHERE Contact__r.Email = :con.Email
+                        WHERE Contact__c = :con.Id
                         AND Application_Status__c != 'Wrong Application'
                         AND (NOT (Application_Status__c = 'Withdrawn' AND Application_Substatus__c = 'Wrong App'))
                         AND (NOT (Application_Status__c = 'Withdrawn' AND Application_Substatus__c = 'Multiple App'))
-                        AND Applicant_Type__c = 'Common App'
+                        //AND Application_Control__r.URL_Parameter__c IN :externalAssociateAppControlMap.keySet()
+                        AND Application_Control__r.URL_Parameter__c = :appTypeUrlParameter
                         AND Intended_Program__c = :interaction.Academic_Program__c
                         AND Intended_Program__r.Number_of_Applications_Limit__c LIKE 'One Application%'
                         AND Intended_Term_of_Entry__c = :interaction.Intended_Start_Term__c
                 ];
 
-                Application_Setting__c AppSettings = Application_Setting__c.getOrgDefaults();
-                String currentUrl = AppSettings.Community_URL__c;
-                if (!currentUrl.endsWith('/')) {
-                    currentUrl += '/';
-                }
-                currentUrl += 'ApplicationRegistration?at=commonapp';
-                if (!currentUrl.startsWith('http')) {
-                    currentUrl = 'https://' + currentUrl;
-                }
+                String externalThrownErrorText = '';
 
-                if (a.size() > 0 && !commonAppApplication) {
-                    throw new ApplicationUtilities.ApplicationException('You need to claim your Common App application. <a href="' + currentUrl + '">Please follow this link for more information and to claim your account</a>.', true, true);
+                if (currentApplications.size() > 0) {
+                    for (Application__c currentApp : currentApplications) {
+                        if (String.isNotBlank(currentApp.External_Application_ID__c) && !externalApplication) {
+                            if (externalAssociateAppControlMap.containsKey(appTypeUrlParameter)) {
+                                List<String> externalAppControls = externalAssociateAppControlMap.get(appTypeUrlParameter);
+                                for (String externalAppControl : externalAppControls) {
+                                    Application_Control__c externalAppControlFound = externalAppControlMap.get(externalAppControl);
+                                    if (externalAppControlFound != null) {
+                                        if (String.isNotBlank(externalAppControlFound.External_App_Found_Statement__c)) {
+                                            externalThrownErrorText += externalAppControlFound.External_App_Found_Statement__c + ' <a href="' + currentUrl + '?at=' + externalAppControlFound.URL_Parameter__c + '">Please follow this link for more information and to claim your account</a>.';
+                                        } else {
+                                            externalThrownErrorText += 'You have already applied to this program.' + ' <a href="' + currentUrl + '?at=' + externalAppControlFound.URL_Parameter__c + '">Please follow this link for more information and to claim your account</a>.';
+                                        }
+                                    }
+                                }
+                            } else {
+                                externalThrownErrorText += 'This appears to be an unclaimed external application without a shell application control.';
+                            }
+                        } else {
+                            externalThrownErrorText += 'We already have a application on file for this term. If you are having trouble logging in and accessing your application please contact admissions for support.';
+                        }
+
+                    }
+                    if (String.isNotBlank(externalThrownErrorText)) {
+                        externalThrownErrorText = '<p class="slds-p-top_xx-small">' + externalThrownErrorText + '</p>';
+                        throw new ApplicationUtilities.ApplicationException(externalThrownErrorText, true, true);
+                    }
                 }
             }
 
@@ -252,12 +421,30 @@ public class ApplicationRegistration {
             if (!Test.isRunningTest() && pass.equals(passConfirm)) {
                 uId = Site.createExternalUser(u, con.AccountId, pass, false);
                 if (uId == null) {
-                    throw new ApplicationUtilities.ApplicationException('Error occurred when creating user.', true, true);
+                    throw new ApplicationUtilities.ApplicationException('<p class="slds-p-top_xx-small">Error occurred when creating user.</p>', true, true);
                 }
 
                 loginUser = new User(Id = uId, Username = u.Username);
                 loginPassword = pass;
                 loginUrl = checklistUrl;
+
+                // Fraud monitoring: capture reCAPTCHA score and environmental variables for this
+                // registration event, scoped only to the Contact/Application just created. Must
+                // never block or fail the registration itself. Deferred to @future(callout=true)
+                // because this transaction already has uncommitted DML (see
+                // logRegistrationAttemptAsync's doc comment) - callouts are not allowed here
+                // synchronously. Capture request-context values (headers) now, since
+                // ApexPages.currentPage() may not be reliably available inside the future context.
+                // See docs/fraud-monitoring-recaptcha-ip-geo.md for the full design.
+                try {
+                    String capturedIpAddress = resolveIpAddress();
+                    String capturedUserAgent = ApexPages.currentPage().getHeaders().get('User-Agent');
+                    String capturedReferer = ApexPages.currentPage().getHeaders().get('Referer');
+                    logRegistrationAttemptAsync(con.Id, appCreate.app.Id, recaptchaResponse, capturedIpAddress, capturedUserAgent, capturedReferer, clientEnvJson);
+                } catch (Exception fraudMonitoringEx) {
+                    System.debug(LoggingLevel.WARN, 'ApplicationRegistration: fraud monitoring capture failed, continuing registration. ' + fraudMonitoringEx.getTypeName() + ': ' + fraudMonitoringEx.getMessage());
+                }
+
                 return Site.login(loginUser.Username, loginPassword, loginUrl);
             }
 
@@ -294,7 +481,7 @@ public class ApplicationRegistration {
         interaction.Opportunity_Record_Type__c = application_opp_RT_ID;
         interaction.Citizenship__c = appCreate.app.Citizenship__c;
         interaction.Interaction_Source__c = 'Application';
-        interaction.Date_Started_App__c = System.Today();
+        interaction.Date_Started_App__c = System.today();
         interaction.Lead_Source__c = 'Application';
         interaction.Interaction_Status__c = 'New';
 
@@ -307,7 +494,7 @@ public class ApplicationRegistration {
                     if (question.label == 'What program are you applying to?') {
                         interaction.Academic_Program__c = Id.valueOf(String.valueOf(question.resp));
                     }
-                    if (question.label.equalsIgnoreCase('Please enter your Common App Id')) {
+                    if (question.label.equalsIgnoreCase(ExternalQuestionLabel)) {
                         interaction.External_Application_ID__c = String.valueOf(question.resp).trim();
                     }
                     if (question.label.equalsIgnoreCase('Email')) {
@@ -320,17 +507,17 @@ public class ApplicationRegistration {
                         interaction.Last_Name__c = String.valueOf(question.resp).trim();
                     }
                     if (question.label.equalsIgnoreCase('What is your date of birth? (MM/DD/YYYY)')) {
-                        interaction.Birthdate__c = (Date)question.resp;
+                        interaction.Birthdate__c = (Date) question.resp;
                     }
                 }
             }
         }
 
         //Check for common app Id External_Application_ID__c
-        if (commonAppApplication) {
-            Boolean commonAppFound = false;
+        if (externalApplication) {
+            Boolean externalAppFound = false;
             if (String.isNotBlank(interaction.External_Application_ID__c)) {
-                List<Application__c> commonApplication = [
+                List<Application__c> externalApplications = [
                         SELECT External_Application_ID__c, Contact__r.FirstName, Contact__r.LastName, Contact__r.Email,
                                 Contact__r.Mailing_First_Name__c, Intended_Program__c, Intended_Term_of_Entry__c, Applicant_Type__c
                         FROM Application__c
@@ -342,21 +529,23 @@ public class ApplicationRegistration {
                         AND Contact__r.LastName = :interaction.Last_Name__c
                         AND Contact__r.Email = :interaction.Email__c
                         AND External_Application_ID__c LIKE :('%' + interaction.External_Application_ID__c.trim() + '%')
+                        ORDER BY CreatedDate DESC
                 ];
 
-                if (commonApplication.size() > 0 && String.isNotBlank(commonApplication[0].External_Application_ID__c)) {
-                    String foundCommonAppId = commonApplication[0].External_Application_ID__c;
-                    if (foundCommonAppId.containsIgnoreCase(interaction.External_Application_ID__c)) {
-                        interaction.Academic_Program__c = commonApplication[0].Intended_Program__c;
-                        interaction.Intended_Start_Term__c = commonApplication[0].Intended_Term_of_Entry__c;
-                        interaction.Admissions_Application__c = commonApplication[0].Id;
-                        commonAppFound = true;
+                if (externalApplications.size() > 0 && String.isNotBlank(externalApplications[0].External_Application_ID__c)) {
+                    String foundExternalAppId = externalApplications[0].External_Application_ID__c;
+                    if (foundExternalAppId.containsIgnoreCase(interaction.External_Application_ID__c)) {
+                        interaction.Academic_Program__c = externalApplications[0].Intended_Program__c;
+                        interaction.Intended_Start_Term__c = externalApplications[0].Intended_Term_of_Entry__c;
+                        interaction.Admissions_Application__c = externalApplications[0].Id;
+                        interaction.First_Name__c = externalApplications[0].Contact__r.FirstName;
+                        externalAppFound = true;
                     }
                 }
             }
 
-            if (!commonAppFound) {
-                errorMessage = ' We can\'t match your common app information with the information provided.';
+            if (!externalAppFound) {
+                errorMessage = '<p style="slds-p-top_xx-small">We can\'t match your ' + externalApplicationType + ' information with the information provided.</p>';
             }
 
         }
@@ -374,16 +563,16 @@ public class ApplicationRegistration {
                 interaction.Admit_Type__c = program.Program_Applicant_Type__c;
             }
 
-            List<Plan__c> relatedPlan = [
-                    SELECT Id
-                    FROM Plan__c
-                    WHERE Program__c = :interaction.Academic_Program__c
-                    LIMIT 1
-            ];
-
-            if (!relatedPlan.isEmpty()) {
-                interaction.Recruitment_Interest__c = relatedPlan[0].Id;
-            }
+//            List<Plan__c> relatedPlan = [
+//                    SELECT Id
+//                    FROM Plan__c
+//                    WHERE Program__c = :interaction.Academic_Program__c
+//                    LIMIT 1
+//            ];
+//
+//            if (!relatedPlan.isEmpty()) {
+//                interaction.Recruitment_Interest__c = relatedPlan[0].Id;
+//            }
         }
         if (interaction.Intended_Start_Term__c != null) {
             List<Academic_Term__c> academicTerm = [

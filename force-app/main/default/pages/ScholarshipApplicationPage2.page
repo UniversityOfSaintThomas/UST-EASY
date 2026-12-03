@@ -52,9 +52,11 @@
                     </ul>
                 </nav>
 
+
                 <apex:pageMessages escape="false"/>
 
                 <apex:form styleClass="slds-grid slds-wrap ScholarshipAppForm">
+
                     <apex:outputPanel styleClass="slds-col slds-p-vertical_x-small slds-size_1-of-1" layout="block">
                         <h2 class="slds-text-heading_large">
                             <strong>{!scholarship.Name}</strong>
@@ -84,11 +86,13 @@
 <!--                        <apex:outputPanel styleClass="slds-col slds-p-vertical_x-small slds-size_1-of-1" layout="block">-->
 <!--                            <h2 class="slds-text-heading_medium">Additional Information</h2>-->
 <!--                        </apex:outputPanel>-->
+
                         <apex:repeat value="{!["1"="1","2"="2"]}" var="e">
                             <apex:outputPanel styleClass="essayInputWrapper slds-p-top_x-small" layout="block" rendered="{!NOT(ISNULL(scholarship['Essay_' + e + '_Text__c']))}" html-data-essayno="{!e}">
                                 <!-- Essay Description -->
                                 <apex:outputText escape="false" value="{!scholarship['Essay_' + e + '_Text__c']}"></apex:outputText>
                                 <apex:outputPanel rendered="{!scholarship['Essay_' + e + '_Allow_Upload__c']}" layout="none">
+
                                     <apex:outputPanel styleClass="slds-col slds-p-bottom_x-small slds-size_1-of-1" layout="block">
                                         <apex:outputPanel styleClass="slds-form-element" layout="block">
                                             <apex:outputLabel for="Essaydelivery" styleClass="slds-form-element__label">
@@ -105,6 +109,7 @@
                                             </apex:outputPanel>
                                         </apex:outputPanel>
                                     </apex:outputPanel>
+
 
                                     <apex:outputPanel rendered="{!e=='1'}" layout="block" styleClass="slds-col slds-p-vertical_x-small slds-size_1-of-1 essayUpload">
                                         <apex:outputPanel styleClass="slds-form-element" layout="block">
